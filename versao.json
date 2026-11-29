@@ -1,7 +1,7 @@
 {
-  "versao": "1.23",
+  "versao": "1.24",
   "novidades": [
-    "Fora de casa: o celular controla o PC de qualquer rede (4G ou outro Wi-Fi)",
-    "Dá pra dar um nome ao PC na página dele, pra escolher qual controlar"
+    "QR code \"Fora de casa\" na página do PC: lê de qualquer rede e já conecta, sem precisar do mesmo Wi-Fi",
+    "Fora de casa também aceita o código de 4 números"
   ]
 }

@@ -34,7 +34,7 @@ import webbrowser
 
 APP_NOME = "Touch Cell"
 CREDITOS = "Criado pelos irmãos Joel Andrade e Isaque Andrade"
-VERSAO = "1.23"
+VERSAO = "1.24"
 # De onde vêm as atualizações (repositório público no GitHub)
 URL_ATUALIZACAO = os.environ.get(
     "MOUSE_TOQUE_URL", "https://raw.githubusercontent.com/Jeanisaque/mouse-toque/main/")
@@ -819,7 +819,8 @@ class Atendente(socketserver.BaseRequestHandler):
         elif rota == "/remoto" and local:
             p = self.server.ponte
             self.responder(200, "application/json", json.dumps(
-                {"ativo": ler_config().get("remoto", True), "estado": p.estado if p else "desligada"}))
+                {"ativo": ler_config().get("remoto", True), "estado": p.estado if p else "desligada",
+                 "url": url_remota()}))
         elif rota in ("/remoto/ligar", "/remoto/desligar") and local:
             ligar = rota == "/remoto/ligar"
             c = ler_config(); c["remoto"] = ligar; salvar_config(c)
@@ -863,7 +864,7 @@ class Atendente(socketserver.BaseRequestHandler):
 class _Sessao:
     def sessao(self, ws, ip, remoto):
         """Conversa com um celular, venha ele do Wi-Fi ou da ponte (remoto).
-        De fora de casa só entra com a chave longa; no Wi-Fi vale o código de 4 números."""
+        Entra com o código de 4 números ou com a chave longa do QR "Fora de casa"."""
         srv = self
         autorizado = False
         try:
@@ -883,7 +884,7 @@ class _Sessao:
                 if not autorizado:
                     k = str(msg.get("k", ""))
                     token = remoto_config()["token"]
-                    valido = (k == token) if remoto else (k == srv.codigo or k == token)
+                    valido = k == srv.codigo or k == token
                     if msg.get("t") == "auth" and valido:
                         autorizado = True
                         with srv.trava:
@@ -2357,6 +2358,9 @@ h1{margin:0 0 6px;font-size:26px}
 .nome-linha button{padding:10px 16px;border:0;border-radius:10px;background:var(--acc);color:#fff;font-weight:600;cursor:pointer}
 .nota{font-size:13px;color:var(--sub);margin-top:8px;min-height:1em}
 .nota.ok{color:var(--ok)}
+#fora{text-align:center}
+#qr-fora{display:inline-block;background:#fff;padding:12px;border-radius:12px;margin-top:6px}
+#qr-fora img,#qr-fora canvas{display:block}
 .inicio{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:18px;font-size:15px;color:var(--txt);cursor:pointer}
 .inicio[hidden]{display:none}
 .inicio input{width:20px;height:20px;accent-color:var(--acc);cursor:pointer}
@@ -2382,6 +2386,10 @@ h1{margin:0 0 6px;font-size:26px}
   <div class="bloco">
     <label class="chave"><input type="checkbox" id="remoto"> Usar fora de casa (4G ou outro Wi-Fi)</label>
     <div class="nota" id="remoto-msg"></div>
+    <div id="fora" hidden>
+      <p class="nota">Leia este QR com a câmera do celular, de qualquer rede. Ele abre o controle (no app Touch Cell ou no navegador) e fica salvo.</p>
+      <div id="qr-fora"></div>
+    </div>
   </div>
   <div class="fw" id="fw"></div>
   <ol class="passos">
@@ -2469,7 +2477,14 @@ async function verRemoto(){
     const d = await (await fetch("/remoto", {cache:"no-store"})).json();
     caixaRemoto.checked = d.ativo;
     const t = TEXTO_PONTE[d.ativo ? d.estado : "desligada"] || TEXTO_PONTE.conectando;
-    msgRemoto.className = t[0]; msgRemoto.textContent = t[1];
+    msgRemoto.className = t[0]; msgRemoto.textContent = d.ativo && d.estado === "conectada" ? "✓ Ligado." : t[1];
+    const fora = document.getElementById("fora");
+    fora.hidden = !(d.ativo && d.url);
+    if (d.ativo && d.url && fora.dataset.url !== d.url){
+      fora.dataset.url = d.url;
+      const q = document.getElementById("qr-fora"); q.innerHTML = "";
+      try { new QRCode(q, {text:d.url, width:200, height:200, correctLevel:QRCode.CorrectLevel.M}); } catch(e){}
+    }
   }catch(e){}
 }
 caixaRemoto.onchange = async function(){

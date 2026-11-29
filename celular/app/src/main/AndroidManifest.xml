@@ -30,9 +30,19 @@
 
         <activity
             android:name=".ControleActivity"
-            android:exported="false"
+            android:exported="true"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <!-- QR "Fora de casa" da página do PC: a câmera oferece abrir direto no app -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https"
+                    android:host="touchcell-ponte.hibi-sushi-cloudflare.workers.dev"
+                    android:pathPrefix="/s/" />
+            </intent-filter>
+        </activity>
 
         <receiver
             android:name=".InstaladorReceiver"

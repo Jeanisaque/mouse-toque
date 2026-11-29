@@ -87,7 +87,10 @@ class ControleActivity : Activity() {
             }
         }
         setContentView(web)
-        web.loadUrl(intent.getStringExtra("url") ?: run { finish(); return })
+        // vindo da lista do app (extra) ou do QR "Fora de casa" (link da ponte)
+        val endereco = intent.getStringExtra("url")
+            ?: intent.data?.toString()?.takeIf { it.startsWith("https://touchcell-ponte.hibi-sushi-cloudflare.workers.dev/s/") }
+        web.loadUrl(endereco ?: run { finish(); return })
         avisarAtualizacao()
     }
 
