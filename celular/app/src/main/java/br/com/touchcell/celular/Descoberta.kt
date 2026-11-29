@@ -126,4 +126,30 @@ object Descoberta {
         val arr = JSONArray(); salvos(ctx).filter { it.ip != a.ip || it.porta != a.porta }.forEach { arr.put(it.json()) }
         prefs(ctx).edit().putString("lista", arr.toString()).apply()
     }
+
+    // ---------------------------------------------------------------- fora de casa (ponte)
+
+    /** PC que o celular controla de qualquer rede. O PC manda o endereço quando conecta no Wi-Fi. */
+    data class Remoto(val nome: String, val url: String) {
+        val sala get() = url.substringAfter("/s/", "").substringBefore("/")
+    }
+
+    fun remotos(ctx: Context): List<Remoto> = try {
+        val arr = JSONArray(prefs(ctx).getString("remotos", "[]"))
+        (0 until arr.length()).map { arr.getJSONObject(it).let { j -> Remoto(j.getString("nome"), j.getString("url")) } }
+    } catch (e: Exception) { emptyList() }
+
+    fun salvarRemoto(ctx: Context, nome: String, url: String) {
+        if (!url.startsWith("https://") || "/s/" !in url) return
+        val novo = Remoto(nome.ifBlank { "PC" }, url)
+        val lista = listOf(novo) + remotos(ctx).filter { it.sala != novo.sala }
+        val arr = JSONArray(); lista.take(10).forEach { arr.put(JSONObject().put("nome", it.nome).put("url", it.url)) }
+        prefs(ctx).edit().putString("remotos", arr.toString()).apply()
+    }
+
+    fun esquecerRemoto(ctx: Context, r: Remoto) {
+        val arr = JSONArray()
+        remotos(ctx).filter { it.sala != r.sala }.forEach { arr.put(JSONObject().put("nome", it.nome).put("url", it.url)) }
+        prefs(ctx).edit().putString("remotos", arr.toString()).apply()
+    }
 }

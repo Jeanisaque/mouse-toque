@@ -34,12 +34,14 @@ import webbrowser
 
 APP_NOME = "Touch Cell"
 CREDITOS = "Criado pelos irmãos Joel Andrade e Isaque Andrade"
-VERSAO = "1.22"
+VERSAO = "1.23"
 # De onde vêm as atualizações (repositório público no GitHub)
 URL_ATUALIZACAO = os.environ.get(
     "MOUSE_TOQUE_URL", "https://raw.githubusercontent.com/Jeanisaque/mouse-toque/main/")
 PORTA_PADRAO = 8765
 PORTA_BUSCA = 8799      # UDP: o app do celular pergunta "tem Touch Cell aí?"
+# Ponte no Cloudflare: o celular controla o PC mesmo em outra rede (4G, outro Wi-Fi)
+PONTE = os.environ.get("TOUCHCELL_PONTE", "touchcell-ponte.hibi-sushi-cloudflare.workers.dev")
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ARQ_CONFIG = os.path.join(PASTA, "mouse_toque_config.json")
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -516,6 +518,192 @@ class ConexaoWS:
             self.sock.sendall(cab + dados)
 
 
+class ConexaoRemota:
+    """Um celular que chega pela ponte: parece uma ConexaoWS para o resto do programa."""
+
+    def __init__(self, ponte, cid):
+        self.ponte, self.cid = ponte, cid
+        self.fila = []
+        self.tem = threading.Condition()
+        self.fechada = False
+
+    def entregar(self, texto):
+        with self.tem:
+            self.fila.append(texto)
+            self.tem.notify()
+
+    def fechar(self):
+        with self.tem:
+            self.fechada = True
+            self.tem.notify()
+
+    def receber(self):
+        with self.tem:
+            while not self.fila and not self.fechada:
+                self.tem.wait()
+            if not self.fila:
+                raise ConnectionError
+            return 0x1, self.fila.pop(0).encode("utf-8")
+
+    def enviar(self, texto, op=0x1):
+        if op != 0x1:
+            return
+        if isinstance(texto, bytes):
+            texto = texto.decode("utf-8")
+        self.ponte.enviar(json.dumps({"c": self.cid, "m": texto}))
+
+
+class ClienteWS(ConexaoWS):
+    """WebSocket do lado de quem conecta (o PC na ponte): os quadros saem mascarados."""
+
+    def enviar(self, texto, op=0x1):
+        dados = texto.encode("utf-8") if isinstance(texto, str) else texto
+        n = len(dados)
+        if n < 126:
+            cab = bytes([0x80 | op, 0x80 | n])
+        elif n < 65536:
+            cab = bytes([0x80 | op, 0x80 | 126]) + struct.pack(">H", n)
+        else:
+            cab = bytes([0x80 | op, 0x80 | 127]) + struct.pack(">Q", n)
+        mascara = os.urandom(4)
+        corpo = bytes(b ^ mascara[i % 4] for i, b in enumerate(dados))
+        with self.trava_envio:
+            self.sock.sendall(cab + mascara + corpo)
+
+
+class Ponte:
+    """Mantém o PC ligado na ponte do Cloudflare e repassa os celulares de fora para o servidor."""
+
+    def __init__(self, servidor):
+        self.srv = servidor
+        self.ws = None
+        self.remotos = {}
+        self.estado = "desligada"
+        self.ligada = threading.Event()
+
+    def enviar(self, texto):
+        ws = self.ws
+        if ws:
+            try:
+                ws.enviar(texto)
+            except OSError:
+                pass
+
+    def ligar(self, sim=True):
+        if sim:
+            self.ligada.set()
+        else:
+            self.ligada.clear()
+            ws, self.ws = self.ws, None
+            if ws:
+                try:
+                    ws.sock.close()
+                except OSError:
+                    pass
+
+    def rodar(self):
+        espera = 2
+        while True:
+            self.ligada.wait()
+            self.estado = "conectando"
+            try:
+                self._uma_vez()
+                espera = 2
+            except Exception as e:
+                if self.ligada.is_set():
+                    print("  .. ponte caiu:", e)
+            for c in list(self.remotos.values()):
+                c.fechar()
+            self.remotos.clear()
+            self.ws = None
+            self.estado = "desligada" if not self.ligada.is_set() else "sem internet"
+            time.sleep(espera)
+            espera = min(espera * 2, 30)
+
+    def _uma_vez(self):
+        import ssl
+        cfg = remoto_config()
+        bruto = socket.create_connection((PONTE, 443), timeout=15)
+        sock = ssl.create_default_context().wrap_socket(bruto, server_hostname=PONTE)
+        chave = base64.b64encode(os.urandom(16)).decode()
+        sock.sendall((f"GET /pc/{cfg['sala']}?chave={cfg['chave_pc']} HTTP/1.1\r\nHost: {PONTE}\r\n"
+                      "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                      f"Sec-WebSocket-Key: {chave}\r\nSec-WebSocket-Version: 13\r\n"
+                      f"User-Agent: TouchCell/{VERSAO}\r\n\r\n").encode())
+        dados = b""
+        while b"\r\n\r\n" not in dados:
+            parte = sock.recv(4096)
+            if not parte:
+                raise ConnectionError("fechou")
+            dados += parte
+        cab, _, resto = dados.partition(b"\r\n\r\n")
+        if b" 101 " not in cab.split(b"\r\n")[0]:
+            raise ConnectionError(cab.split(b"\r\n")[0].decode("latin-1"))
+        sock.settimeout(None)
+        ws = ClienteWS(sock, resto)
+        self.ws = ws
+        self.estado = "conectada"
+        print("  ✓ Ponte ligada: o celular controla o PC de qualquer rede.")
+        # a página do controle que o celular abre pela ponte é a desta versão
+        ws.enviar(json.dumps({"t": "pagina", "html": PAGINA_CELULAR.replace("{{VERSAO}}", VERSAO)}))
+
+        def manter():
+            while self.ws is ws:
+                time.sleep(25)
+                try:
+                    ws.enviar("ping")
+                except OSError:
+                    break
+        threading.Thread(target=manter, daemon=True).start()
+
+        while True:
+            op, dados = ws.receber()
+            if op == 0x8:
+                raise ConnectionError("ponte fechou")
+            if op == 0x9:
+                ws.enviar(dados, op=0xA)
+                continue
+            if op != 0x1 or dados == b"pong":
+                continue
+            try:
+                m = json.loads(dados.decode("utf-8"))
+            except ValueError:
+                continue
+            cid = m.get("c")
+            if not cid:
+                continue
+            if m.get("abriu"):
+                con = ConexaoRemota(self, cid)
+                self.remotos[cid] = con
+                threading.Thread(target=self.srv.sessao, args=(con, "fora de casa", True), daemon=True).start()
+            elif m.get("fechou"):
+                con = self.remotos.pop(cid, None)
+                if con:
+                    con.fechar()
+            elif "m" in m:
+                con = self.remotos.get(cid)
+                if con:
+                    con.entregar(m["m"])
+
+
+def remoto_config():
+    """Sala na ponte, chave do PC e chave dos celulares (criadas uma vez e guardadas)."""
+    cfg = ler_config()
+    mudou = False
+    for campo, tam in (("sala", 16), ("chave_pc", 32), ("token", 24)):
+        if len(str(cfg.get(campo, ""))) < tam * 2:
+            cfg[campo] = os.urandom(tam).hex()
+            mudou = True
+    if mudou:
+        salvar_config(cfg)
+    return cfg
+
+
+def url_remota():
+    cfg = remoto_config()
+    return f"https://{PONTE}/s/{cfg['sala']}/?k={cfg['token']}"
+
+
 class Servidor(socketserver.ThreadingTCPServer):
     daemon_threads = True
     allow_reuse_address = sys.platform != "win32"
@@ -527,6 +715,7 @@ class Servidor(socketserver.ThreadingTCPServer):
         self.porta = endereco[1]
         self.conectados = 0
         self.conexoes = set()
+        self.ponte = None
         self.trava = threading.Lock()
         energia.avisar = self.avisar_todos
 
@@ -598,7 +787,7 @@ class Atendente(socketserver.BaseRequestHandler):
         elif rota == "/info":
             # usado pelo app Touch Cell do celular para achar o PC na rede
             self.responder(200, "application/json", json.dumps(
-                {"app": "touchcell", "tipo": "pc", "nome": socket.gethostname(), "versao": VERSAO,
+                {"app": "touchcell", "tipo": "pc", "nome": nome_pc(), "versao": VERSAO,
                  "porta": self.server.porta}))
         elif rota == "/pc" and local:
             pagina = (PAGINA_PC.replace("{{URL}}", self.server.url)
@@ -618,6 +807,25 @@ class Atendente(socketserver.BaseRequestHandler):
             if ok:
                 print("  ✓ Touch Cell liberado no Firewall do Windows.")
             self.responder(200, "application/json", json.dumps({"ok": ok}))
+        elif rota == "/nome" and local:
+            from urllib.parse import urlsplit, parse_qs
+            novo = parse_qs(urlsplit(partes[1]).query).get("v", [None])[0]
+            if novo is not None:
+                c = ler_config(); c["nome"] = novo.strip()[:40]; salvar_config(c)
+                # celulares já conectados guardam o nome novo
+                if c.get("remoto", True):
+                    self.server.avisar_todos({"t": "remoto", "url": url_remota(), "nome": nome_pc()})
+            self.responder(200, "application/json", json.dumps({"nome": nome_pc()}))
+        elif rota == "/remoto" and local:
+            p = self.server.ponte
+            self.responder(200, "application/json", json.dumps(
+                {"ativo": ler_config().get("remoto", True), "estado": p.estado if p else "desligada"}))
+        elif rota in ("/remoto/ligar", "/remoto/desligar") and local:
+            ligar = rota == "/remoto/ligar"
+            c = ler_config(); c["remoto"] = ligar; salvar_config(c)
+            if self.server.ponte:
+                self.server.ponte.ligar(ligar)
+            self.responder(200, "application/json", json.dumps({"ativo": ligar}))
         elif rota == "/inicio" and local:
             self.responder(200, "application/json", json.dumps({"ok": inicio_automatico()}))
         elif rota in ("/inicio/ligar", "/inicio/desligar") and local:
@@ -649,10 +857,15 @@ class Atendente(socketserver.BaseRequestHandler):
         sock.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
                       "Connection: Upgrade\r\n"
                       f"Sec-WebSocket-Accept: {aceite}\r\n\r\n").encode())
-        ws = ConexaoWS(sock, resto)
-        srv = self.server
+        self.server.sessao(ConexaoWS(sock, resto), self.client_address[0], False)
+
+
+class _Sessao:
+    def sessao(self, ws, ip, remoto):
+        """Conversa com um celular, venha ele do Wi-Fi ou da ponte (remoto).
+        De fora de casa só entra com a chave longa; no Wi-Fi vale o código de 4 números."""
+        srv = self
         autorizado = False
-        ip = self.client_address[0]
         try:
             while True:
                 op, dados = ws.receber()
@@ -668,14 +881,20 @@ class Atendente(socketserver.BaseRequestHandler):
                 except ValueError:
                     continue
                 if not autorizado:
-                    if msg.get("t") == "auth" and str(msg.get("k", "")) == srv.codigo:
+                    k = str(msg.get("k", ""))
+                    token = remoto_config()["token"]
+                    valido = (k == token) if remoto else (k == srv.codigo or k == token)
+                    if msg.get("t") == "auth" and valido:
                         autorizado = True
                         with srv.trava:
                             srv.conectados += 1
                         with srv.trava:
                             srv.conexoes.add(ws)
-                        ws.enviar(json.dumps({"t": "ok", "pc": socket.gethostname(),
+                        ws.enviar(json.dumps({"t": "ok", "pc": nome_pc(),
                                               "susp": srv.energia.restante()}))
+                        if ler_config().get("remoto", True):
+                            # o app do celular guarda isto para usar fora de casa
+                            ws.enviar(json.dumps({"t": "remoto", "url": url_remota(), "nome": nome_pc()}))
                         print(f"  >> Celular conectado ({ip})")
                     else:
                         ws.enviar(json.dumps({"t": "erro"}))
@@ -695,12 +914,17 @@ class Atendente(socketserver.BaseRequestHandler):
         except (ConnectionError, OSError):
             pass
         finally:
+            if remoto and not ws.fechada:
+                ws.ponte.enviar(json.dumps({"c": ws.cid, "fechar": True}))
             if autorizado:
                 srv.executor.soltar_tudo()
                 with srv.trava:
                     srv.conectados -= 1
                     srv.conexoes.discard(ws)
                 print(f"  << Celular desconectado ({ip})")
+
+
+Servidor.sessao = _Sessao.sessao
 
 
 # ---------------------------------------------------------------------------
@@ -732,6 +956,11 @@ def salvar_config(cfg):
             json.dump(cfg, f)
     except OSError:
         pass
+
+
+def nome_pc():
+    """Nome que aparece no celular (dá pra trocar na página do PC)."""
+    return (str(ler_config().get("nome", "")).strip() or socket.gethostname())[:40]
 
 
 def carregar_codigo(novo=False):
@@ -894,8 +1123,6 @@ def responder_busca(porta, parar):
     except OSError:
         return
     s.settimeout(1)
-    resposta = json.dumps({"app": "touchcell", "tipo": "pc", "nome": socket.gethostname(),
-                           "versao": VERSAO, "porta": porta}).encode()
     while not parar.is_set():
         try:
             dados, de = s.recvfrom(512)
@@ -904,6 +1131,8 @@ def responder_busca(porta, parar):
         except OSError:
             break
         if dados.startswith(b"touchcell?"):
+            resposta = json.dumps({"app": "touchcell", "tipo": "pc", "nome": nome_pc(),
+                                   "versao": VERSAO, "porta": porta}).encode()
             try:
                 s.sendto(resposta, de)
             except OSError:
@@ -1075,6 +1304,12 @@ def main(argv=None):
 
     parar = threading.Event()
     threading.Thread(target=responder_busca, args=(porta, parar), daemon=True).start()
+
+    # fora de casa: liga na ponte (dá pra desligar na página do PC)
+    servidor.ponte = Ponte(servidor)
+    threading.Thread(target=servidor.ponte.rodar, daemon=True).start()
+    if ler_config().get("remoto", True) and "--sem-ponte" not in argv:
+        servidor.ponte.ligar()
 
     if not teste and firewall_liberado() is False:
         cfg = ler_config()
@@ -1499,7 +1734,10 @@ function conectar(){
   if (ws && ws.readyState === 0) return;   // já está tentando
   status("", "Conectando…");
   let este;
-  try { este = new WebSocket("ws://" + location.host + "/ws"); } catch(e){ agendar(); return; }
+  // no Wi-Fi: ws://IP/ws · fora de casa (pela ponte): wss://ponte/s/<sala>/ws
+  const enderecoWS = (location.protocol === "https:" ? "wss://" : "ws://") + location.host +
+                     location.pathname.replace(/\/[^\/]*$/, "") + "/ws";
+  try { este = new WebSocket(enderecoWS); } catch(e){ agendar(); return; }
   ws = este;
   setTimeout(function(){ if (este === ws && este.readyState === 0) reconectar(); }, 5000);  // demorou demais
   este.onopen = function(){ if (este === ws) este.send(JSON.stringify({t:"auth", k:codigo})); };
@@ -1509,6 +1747,7 @@ function conectar(){
     ultimaResposta = Date.now();
     if (m.t === "ok"){ pronto = true; status("ok", m.pc ? "Conectado a " + m.pc : "Conectado"); if (window.mtSusp) window.mtSusp(m.susp || 0); if (window.mtModo) window.mtModo(!!m.tv); }
     else if (m.t === "aviso"){ if (window.mtAviso) window.mtAviso(m.s); }
+    else if (m.t === "remoto"){ try{ if (window.TouchCellApp && TouchCellApp.salvarRemoto) TouchCellApp.salvarRemoto(m.nome || "", m.url || ""); }catch(_){} }
     else if (m.t === "brilho"){ if (window.mtBrilho) window.mtBrilho(m.v); }
     else if (m.t === "turbo"){ if (window.mtTurbo) window.mtTurbo(m); }
     else if (m.t === "susp"){ if (window.mtSusp) window.mtSusp(m.resta || 0, m.agora); }
@@ -2109,6 +2348,15 @@ h1{margin:0 0 6px;font-size:26px}
 .versao{margin-top:22px;color:var(--sub);font-size:13.5px;line-height:1.6}
 .versao b{color:var(--txt)}
 .versao span{font-size:12.5px}
+.bloco{margin-top:20px;padding:14px 16px;border-radius:14px;border:1px solid var(--borda);background:#0f1115;text-align:left}
+.bloco>label{display:block;font-size:14px;color:var(--sub);margin-bottom:8px}
+.bloco label.chave{display:flex;align-items:center;gap:10px;color:var(--txt);font-size:15px;margin:0;cursor:pointer}
+.bloco label.chave input{width:20px;height:20px;accent-color:var(--acc)}
+.nome-linha{display:flex;gap:8px}
+.nome-linha input{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid var(--borda);background:var(--card);color:var(--txt);font-size:15px}
+.nome-linha button{padding:10px 16px;border:0;border-radius:10px;background:var(--acc);color:#fff;font-weight:600;cursor:pointer}
+.nota{font-size:13px;color:var(--sub);margin-top:8px;min-height:1em}
+.nota.ok{color:var(--ok)}
 .inicio{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:18px;font-size:15px;color:var(--txt);cursor:pointer}
 .inicio[hidden]{display:none}
 .inicio input{width:20px;height:20px;accent-color:var(--acc);cursor:pointer}
@@ -2126,6 +2374,15 @@ h1{margin:0 0 6px;font-size:26px}
   <div class="url" id="url">{{URL}}</div>
   <div class="codigo">Código de acesso:<b>{{CODIGO}}</b></div>
   <div class="estado" id="estado"><span class="dot"></span><span id="estado-txt">Esperando o celular…</span></div>
+  <div class="bloco">
+    <label for="nome">Nome deste PC (aparece no celular)</label>
+    <div class="nome-linha"><input id="nome" maxlength="40" autocomplete="off"><button id="nome-ok">Salvar</button></div>
+    <div class="nota" id="nome-msg"></div>
+  </div>
+  <div class="bloco">
+    <label class="chave"><input type="checkbox" id="remoto"> Usar fora de casa (4G ou outro Wi-Fi)</label>
+    <div class="nota" id="remoto-msg"></div>
+  </div>
   <div class="fw" id="fw"></div>
   <ol class="passos">
     <li>Deixe o celular no <b>mesmo Wi-Fi</b> do PC.</li>
@@ -2186,6 +2443,40 @@ async function verificar(){
   }catch(e){ document.getElementById("estado-txt").textContent = "Programa encerrado"; }
 }
 verificar(); setInterval(verificar, 2000);
+
+// nome do PC
+const campoNome = document.getElementById("nome"), msgNome = document.getElementById("nome-msg");
+fetch("/nome", {cache:"no-store"}).then(r => r.json()).then(d => { campoNome.value = d.nome; }).catch(function(){});
+async function salvarNome(){
+  try{
+    const d = await (await fetch("/nome?v=" + encodeURIComponent(campoNome.value), {cache:"no-store"})).json();
+    campoNome.value = d.nome; msgNome.className = "nota ok"; msgNome.textContent = "✓ Salvo. O celular mostra \"" + d.nome + "\".";
+  }catch(e){ msgNome.className = "nota"; msgNome.textContent = "Não consegui salvar."; }
+}
+document.getElementById("nome-ok").onclick = salvarNome;
+campoNome.addEventListener("keydown", function(e){ if (e.key === "Enter") salvarNome(); });
+
+// fora de casa (ponte)
+const caixaRemoto = document.getElementById("remoto"), msgRemoto = document.getElementById("remoto-msg");
+const TEXTO_PONTE = {
+  conectada: ["nota ok", "✓ Ligado. Conecte o celular uma vez aqui no Wi-Fi; depois ele funciona em qualquer rede."],
+  conectando: ["nota", "Ligando…"],
+  "sem internet": ["nota", "Sem internet agora. Tenta de novo sozinho."],
+  desligada: ["nota", "Desligado: o celular só controla este PC no mesmo Wi-Fi."]
+};
+async function verRemoto(){
+  try{
+    const d = await (await fetch("/remoto", {cache:"no-store"})).json();
+    caixaRemoto.checked = d.ativo;
+    const t = TEXTO_PONTE[d.ativo ? d.estado : "desligada"] || TEXTO_PONTE.conectando;
+    msgRemoto.className = t[0]; msgRemoto.textContent = t[1];
+  }catch(e){}
+}
+caixaRemoto.onchange = async function(){
+  try{ await fetch(caixaRemoto.checked ? "/remoto/ligar" : "/remoto/desligar", {cache:"no-store"}); }catch(e){}
+  verRemoto();
+};
+verRemoto(); setInterval(verRemoto, 3000);
 
 const caixaInicio = document.getElementById("inicio");
 async function verInicio(){

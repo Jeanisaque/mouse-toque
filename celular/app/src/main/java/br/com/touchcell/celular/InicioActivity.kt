@@ -90,7 +90,8 @@ class InicioActivity : Activity() {
             text = if (tipo == "tv")
                 "Na TV, abra o app Touch Cell e deixe a TV e o celular no mesmo Wi-Fi."
             else
-                "No PC, abra o Touch Cell (Iniciar Touch Cell) e deixe o PC e o celular no mesmo Wi-Fi."
+                "No PC, abra o Touch Cell (Iniciar Touch Cell) e deixe o PC e o celular no mesmo Wi-Fi.\n\n" +
+                    "Fora de casa: conecte uma vez no mesmo Wi-Fi do PC. Depois ele aparece com 🌍 e funciona em qualquer rede."
             setPadding(0, dp(16), 0, 0)
         })
 
@@ -147,6 +148,9 @@ class InicioActivity : Activity() {
                 procurando = false
                 girando.visibility = View.GONE
                 if (automatico && achados.size == 1) { abrir(achados.values.first()); return@runOnUiThread }
+                // fora de casa: nenhum PC no Wi-Fi e um só guardado na ponte → vai direto nele
+                val remotos = if (tipo == "pc") Descoberta.remotos(this) else emptyList()
+                if (automatico && achados.isEmpty() && remotos.size == 1) { abrirRemoto(remotos[0]); return@runOnUiThread }
                 estado.text = if (achados.isEmpty())
                     "Nenhum${if (tipo == "tv") "a TV" else " PC"} encontrad${if (tipo == "tv") "a" else "o"}. Confira se o Touch Cell está aberto e no mesmo Wi-Fi." +
                         if (tipo == "pc") "\n\nNo PC, clique em \"Liberar no Firewall\" na página do Touch Cell." else ""
@@ -182,6 +186,33 @@ class InicioActivity : Activity() {
                 }
             })
         }
+        if (tipo != "pc") return
+        // PCs que dá pra controlar de qualquer rede (pela internet)
+        for (r in Descoberta.remotos(this)) {
+            lista.addView(Button(this).apply {
+                isAllCaps = false
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                text = "🌍  " + r.nome + "\nFora de casa (pela internet)"
+                setTextColor(Color.parseColor("#E9EBF1"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                background = fundo("#171A21", "#3A2F70")
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = dp(8) }
+                setOnClickListener { abrirRemoto(r) }
+                setOnLongClickListener {
+                    AlertDialog.Builder(this@InicioActivity)
+                        .setMessage("Esquecer ${r.nome} fora de casa?")
+                        .setPositiveButton("Esquecer") { _, _ -> Descoberta.esquecerRemoto(this@InicioActivity, r); mostrarLista() }
+                        .setNegativeButton("Cancelar", null).show()
+                    true
+                }
+            })
+        }
+    }
+
+    private fun abrirRemoto(r: Descoberta.Remoto) {
+        startActivity(Intent(this, ControleActivity::class.java).putExtra("url", r.url).putExtra("nome", r.nome))
     }
 
     private fun abrir(a: Aparelho) {

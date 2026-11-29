@@ -35,6 +35,10 @@ class ControleActivity : Activity() {
     inner class Ponte {
         @JavascriptInterface
         fun ouvir() { runOnUiThread { iniciarVoz() } }
+
+        /** O PC manda o endereço da ponte: guarda para controlar de qualquer rede. */
+        @JavascriptInterface
+        fun salvarRemoto(nome: String, url: String) { Descoberta.salvarRemoto(this@ControleActivity, nome, url) }
     }
 
     @SuppressLint("SetJavaScriptEnabled")

@@ -1,6 +1,7 @@
 {
-  "versao": "1.22",
+  "versao": "1.23",
   "novidades": [
-    "A seta não trava mais quando o Touch Cell abre sozinho com o Windows"
+    "Fora de casa: o celular controla o PC de qualquer rede (4G ou outro Wi-Fi)",
+    "Dá pra dar um nome ao PC na página dele, pra escolher qual controlar"
   ]
 }
