@@ -1,7 +1,6 @@
 {
-  "versao": "1.24",
+  "versao": "1.25",
   "novidades": [
-    "QR code \"Fora de casa\" na página do PC: lê de qualquer rede e já conecta, sem precisar do mesmo Wi-Fi",
-    "Fora de casa também aceita o código de 4 números"
+    "Fora de casa mais leve: o celular junta os movimentos e a seta não acumula atraso"
   ]
 }

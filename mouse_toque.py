@@ -34,7 +34,7 @@ import webbrowser
 
 APP_NOME = "Touch Cell"
 CREDITOS = "Criado pelos irmãos Joel Andrade e Isaque Andrade"
-VERSAO = "1.24"
+VERSAO = "1.25"
 # De onde vêm as atualizações (repositório público no GitHub)
 URL_ATUALIZACAO = os.environ.get(
     "MOUSE_TOQUE_URL", "https://raw.githubusercontent.com/Jeanisaque/mouse-toque/main/")
@@ -624,6 +624,7 @@ class Ponte:
         import ssl
         cfg = remoto_config()
         bruto = socket.create_connection((PONTE, 443), timeout=15)
+        bruto.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         sock = ssl.create_default_context().wrap_socket(bruto, server_hostname=PONTE)
         chave = base64.b64encode(os.urandom(16)).decode()
         sock.sendall((f"GET /pc/{cfg['sala']}?chave={cfg['chave_pc']} HTTP/1.1\r\nHost: {PONTE}\r\n"
@@ -1791,10 +1792,25 @@ setInterval(function(){
 function vibrar(ms){ if (cfg.vib && navigator.vibrate) try{ navigator.vibrate(ms); }catch(e){} }
 
 // ---------- envio agrupado (uma mensagem por quadro de tela) ----------
-let mx=0, my=0, rx=0, ry=0, sx=0, sy=0, srx=0, sry=0, agendado=false;
-function agendarEnvio(){ if (!agendado){ agendado = true; requestAnimationFrame(despachar); } }
+let mx=0, my=0, rx=0, ry=0, sx=0, sy=0, srx=0, sry=0, agendado=false, ultimoDespacho=0;
+// fora de casa (pela ponte, https) a internet é mais lenta: manda no máximo ~30 por segundo e
+// espera a anterior sair antes de mandar outra, somando o movimento (sem fila, sem a seta atrasar)
+const PELA_PONTE = location.protocol === "https:";
+function agendarEnvio(){
+  if (agendado) return;
+  agendado = true;
+  if (PELA_PONTE) setTimeout(despachar, Math.max(0, 33 - (Date.now() - ultimoDespacho)));
+  else requestAnimationFrame(despachar);
+}
 function despachar(){
   agendado = false;
+  if (PELA_PONTE){
+    const espera = 33 - (Date.now() - ultimoDespacho);
+    if (espera > 0 || (ws && ws.bufferedAmount > 1024)){
+      agendado = true; setTimeout(despachar, Math.max(espera, 8)); return;
+    }
+    ultimoDespacho = Date.now();
+  }
   let x = mx + rx, y = my + ry; mx = my = 0;
   const ix = Math.trunc(x), iy = Math.trunc(y); rx = x - ix; ry = y - iy;
   if (ix || iy) enviar({t:"m", x:ix, y:iy});
