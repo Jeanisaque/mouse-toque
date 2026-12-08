@@ -1,6 +1,7 @@
 {
-  "versao": "1.25",
+  "versao": "1.26",
   "novidades": [
-    "Fora de casa mais leve: o celular junta os movimentos e a seta não acumula atraso"
+    "Abre como administrador automaticamente (o mouse passa a funcionar em qualquer janela)",
+    "Libera o Firewall sozinho: acaba o aviso 'Permitir acesso' a cada uso"
   ]
 }

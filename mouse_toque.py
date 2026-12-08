@@ -34,7 +34,7 @@ import webbrowser
 
 APP_NOME = "Touch Cell"
 CREDITOS = "Criado pelos irmãos Joel Andrade e Isaque Andrade"
-VERSAO = "1.25"
+VERSAO = "1.26"
 # De onde vêm as atualizações (repositório público no GitHub)
 URL_ATUALIZACAO = os.environ.get(
     "MOUSE_TOQUE_URL", "https://raw.githubusercontent.com/Jeanisaque/mouse-toque/main/")
@@ -50,6 +50,36 @@ try:
     sys.stdout.reconfigure(encoding="utf-8")
 except Exception:
     pass
+
+
+# ---------------------------------------------------------------------------
+# Elevacao automatica (admin)
+# Sem admin, o mouse/teclado nao conseguem agir sobre janelas abertas como
+# administrador (fica "morto" em parte da tela). Ao abrir sem admin, o app se
+# reabre pedindo permissao uma vez. Use --sem-admin para rodar sem elevar.
+# ---------------------------------------------------------------------------
+def _tc_is_admin():
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+if (os.name == "nt" and "--sem-admin" not in sys.argv
+        and os.environ.get("TOUCHCELL_ELEVADO") != "1" and not _tc_is_admin()):
+    try:
+        import ctypes
+        os.environ["TOUCHCELL_ELEVADO"] = "1"
+        _args = " ".join('"%s"' % a for a in sys.argv[1:])
+        _r = ctypes.windll.shell32.ShellExecuteW(
+            None, "runas", sys.executable,
+            '"%s" %s' % (os.path.abspath(__file__), _args), PASTA, 1)
+        if int(_r) > 32:          # elevacao aceita: a versao admin assume
+            sys.exit(0)
+        # se recusar o UAC (<=32), continua sem admin em vez de fechar
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -1315,7 +1345,14 @@ def main(argv=None):
 
     if not teste and firewall_liberado() is False:
         cfg = ler_config()
-        if not cfg.get("firewall_recusado"):
+        if _tc_is_admin():
+            # Ja estamos como administrador: cria a regra em silencio, sem
+            # perguntar nada. Resolve o aviso do Firewall que aparecia a cada uso.
+            def liberar_silencioso():
+                if liberar_firewall(porta):
+                    c = ler_config(); c["firewall_recusado"] = False; salvar_config(c)
+            threading.Thread(target=liberar_silencioso, daemon=True).start()
+        elif not cfg.get("firewall_recusado"):
             def pedir():
                 print("\n  Liberando o Touch Cell no Firewall do Windows...")
                 print("  Clique em SIM na janela do Windows que vai aparecer.")
