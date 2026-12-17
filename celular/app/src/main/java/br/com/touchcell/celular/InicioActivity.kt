@@ -60,6 +60,7 @@ class InicioActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Relatorio.iniciar(this)
         window.statusBarColor = Color.parseColor("#0F1115")
         window.navigationBarColor = Color.parseColor("#0F1115")
 

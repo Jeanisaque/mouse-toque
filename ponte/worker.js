@@ -7,12 +7,17 @@
 //   /s/<sala>/             página do controle (o PC manda a versão dele ao conectar)
 //   /s/<sala>/ws           WebSocket do celular
 
+//   /erros                 relatórios de erro dos apps (TV e celular): POST grava,
+//                          GET só com a chave secreta (ERROS_CHAVE) lê
 const SALA_OK = /^[0-9a-f]{16,64}$/;
 
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const p = url.pathname.split("/").filter(Boolean);
+    if (p[0] === "erros" && p.length === 1) {
+      return env.ERROS.get(env.ERROS.idFromName("todos"), { locationHint: "sam" }).fetch(req);
+    }
     if ((p[0] === "pc" || p[0] === "s") && p[1] && SALA_OK.test(p[1])) {
       if (p[0] === "s" && p.length === 2 && !url.pathname.endsWith("/")) {
         return Response.redirect(url.origin + url.pathname + "/" + url.search, 301);
@@ -36,6 +41,65 @@ background:#0f1115;color:#e9ebf1;font-family:system-ui,sans-serif;text-align:cen
 p{color:#a9b0bf}</style></head><body><div><h2>O PC está desligado ou sem internet</h2>
 <p>Ligue o PC com o Touch Cell aberto e tente de novo.</p></div>
 <script>setTimeout(function(){ location.reload(); }, 5000);</script></body></html>`;
+
+// ---------------------------------------------------------------- relatórios de erro
+// Sem IP, sem dados pessoais: só aparelho, versões e o texto do erro/diagnóstico.
+const LIMITE_TEXTO = 12000;     // por relatório
+const LIMITE_HORA = 60;         // relatórios por aparelho por hora
+const GUARDAR = 3000;           // últimos N no total
+
+function texto(v, max) { return typeof v === "string" ? v.slice(0, max) : ""; }
+
+export class Erros {
+  constructor(ctx, env) {
+    this.ctx = ctx; this.env = env;
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS r (
+      n INTEGER PRIMARY KEY AUTOINCREMENT, quando INTEGER, app TEXT, versao TEXT,
+      aparelho TEXT, android TEXT, id TEXT, tipo TEXT, texto TEXT)`);
+  }
+
+  async fetch(req) {
+    const url = new URL(req.url);
+    const json = (o, s = 200) => new Response(JSON.stringify(o), {
+      status: s, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+
+    if (req.method === "POST") {
+      const corpo = await req.text();
+      if (corpo.length > 64000) return json({ ok: false, erro: "grande" }, 413);
+      let lista; try { lista = JSON.parse(corpo); } catch (e) { return json({ ok: false }, 400); }
+      if (!Array.isArray(lista)) lista = [lista];
+      let gravados = 0;
+      for (const r of lista.slice(0, 20)) {
+        const id = texto(r.id, 40).replace(/[^0-9a-zA-Z-]/g, "");
+        if (!id) continue;
+        const hora = Date.now() - 3600_000;
+        const n = this.sql.exec("SELECT COUNT(*) AS c FROM r WHERE id = ? AND quando > ?", id, hora).one().c;
+        if (n >= LIMITE_HORA) break;
+        this.sql.exec("INSERT INTO r (quando, app, versao, aparelho, android, id, tipo, texto) VALUES (?,?,?,?,?,?,?,?)",
+          Number(r.quando) > 0 ? Math.min(Number(r.quando), Date.now()) : Date.now(),
+          texto(r.app, 20), texto(r.versao, 30), texto(r.aparelho, 80), texto(r.android, 20),
+          id, texto(r.tipo, 30), texto(r.texto, LIMITE_TEXTO));
+        gravados++;
+      }
+      this.sql.exec("DELETE FROM r WHERE n <= (SELECT MAX(n) FROM r) - ?", GUARDAR);
+      return json({ ok: true, gravados });
+    }
+
+    if (req.method === "GET") {
+      const k = url.searchParams.get("k") || "";
+      const certa = (this.env.ERROS_CHAVE || "").trim();
+      if (certa.length < 32 || k.trim() !== certa) return json({ ok: false }, 403);
+      const lim = Math.min(Number(url.searchParams.get("n")) || 200, 1000);
+      const app = url.searchParams.get("app");
+      const linhas = app
+        ? this.sql.exec("SELECT * FROM r WHERE app = ? ORDER BY n DESC LIMIT ?", app, lim).toArray()
+        : this.sql.exec("SELECT * FROM r ORDER BY n DESC LIMIT ?", lim).toArray();
+      return json({ ok: true, total: this.sql.exec("SELECT COUNT(*) AS c FROM r").one().c, r: linhas });
+    }
+    return json({ ok: false }, 405);
+  }
+}
 
 export class Sala {
   constructor(ctx, env) {

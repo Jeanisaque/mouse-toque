@@ -60,6 +60,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Relatorio.iniciar(this)
         val raiz = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -100,7 +101,8 @@ class MainActivity : Activity() {
             setOnClickListener { procurarAtualizacao(manual = true) }
         }
         val creditos = rotulo(14f, Color.parseColor("#8B93A4")).apply {
-            text = "Criado pelos irmãos Joel Andrade e Isaque Andrade"
+            text = "Criado pelos irmãos Joel Andrade e Isaque Andrade\n" +
+                "Envia relatórios de erro (modelo da TV, versões e o erro, sem dados pessoais) para corrigir problemas"
             setPadding(0, dp(18), 0, 0)
         }
         raiz.addView(titulo); raiz.addView(texto); raiz.addView(qr)

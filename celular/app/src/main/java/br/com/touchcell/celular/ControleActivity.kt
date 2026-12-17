@@ -46,7 +46,15 @@ class ControleActivity : Activity() {
 
         @JavascriptInterface
         fun versaoApp(): String = versaoNome()
+
+        /** A página manda erros de JavaScript e quedas de conexão para o relatório. */
+        @JavascriptInterface
+        fun relatar(tipo: String, texto: String) {
+            Relatorio.registrar(tipo.take(30), (texto.take(4000)) + "\npágina: " + enderecoAtual)
+        }
     }
+
+    @Volatile private var enderecoAtual = ""
 
     private fun versaoNome(): String = try {
         packageManager.getPackageInfo(packageName, 0).versionName ?: ""
@@ -77,6 +85,7 @@ class ControleActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Relatorio.iniciar(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.parseColor("#0F1115")
         window.navigationBarColor = Color.parseColor("#0F1115")
@@ -123,6 +132,8 @@ class ControleActivity : Activity() {
         // vindo da lista do app (extra) ou do QR "Fora de casa" (link da ponte)
         val endereco = intent.getStringExtra("url")
             ?: intent.data?.toString()?.takeIf { it.startsWith("https://touchcell-ponte.hibi-sushi-cloudflare.workers.dev/s/") }
+        // só o tipo de endereço vai pro relatório (sem o código de acesso)
+        enderecoAtual = if ((endereco ?: "").contains("touchcell-ponte")) "fora de casa" else "mesma rede"
         web.loadUrl(endereco ?: run { finish(); return })
         avisarAtualizacao()
     }

@@ -34,7 +34,7 @@ import webbrowser
 
 APP_NOME = "Touch Cell"
 CREDITOS = "Criado pelos irmãos Joel Andrade e Isaque Andrade"
-VERSAO = "1.28"
+VERSAO = "1.29"
 # De onde vêm as atualizações (repositório público no GitHub)
 URL_ATUALIZACAO = os.environ.get(
     "MOUSE_TOQUE_URL", "https://raw.githubusercontent.com/Jeanisaque/mouse-toque/main/")
@@ -1735,6 +1735,7 @@ body.digitando .teclas button{height:34px;font-size:12.5px}
     <div id="app-atualizar" hidden>
       <h3 class="subtitulo">Atualização do app</h3>
       <p class="dica-susp" id="app-versao"></p>
+      <p class="dica-susp">O app envia relatórios de erro (modelo do aparelho, versões e o erro, sem dados pessoais) para corrigir problemas.</p>
       <button class="mini turbo-grande" id="app-procurar">🔍 Procurar atualização</button>
     </div>
     <button class="ok-btn" id="fechar-config">Pronto</button>
@@ -1801,6 +1802,18 @@ let ws = null, pronto = false, bloqueado = false, timerReconexao = null, ultimaR
 
 function status(tipo, texto){ dot.className = "dot " + tipo; statusTxt.textContent = texto; }
 
+// ---------- leitor de erros (só dentro do app do celular novo) ----------
+const ultimoRelato = {}; let caiuEm = 0;
+function relatar(tipo, texto){
+  try{
+    if (!(window.TouchCellApp && TouchCellApp.relatar)) return;
+    const agora = Date.now(); if (agora - (ultimoRelato[tipo] || 0) < 15000) return;   // cada tipo no máximo 1 a cada 15 s
+    ultimoRelato[tipo] = agora;
+    TouchCellApp.relatar(tipo, String(texto).slice(0, 3000) + " · modo=" + (document.body.classList.contains("modo-tv") ? "tv" : "pc"));
+  }catch(_){}
+}
+window.addEventListener("error", function(e){ relatar("js", (e.message || "") + " @" + (e.lineno || "?") + ":" + (e.colno || "?")); });
+
 function conectar(){
   if (bloqueado) return;
   if (!codigo){ pedirCodigo(); return; }
@@ -1819,7 +1832,7 @@ function conectar(){
     if (este !== ws) return;
     let m; try{ m = JSON.parse(e.data); }catch(_){ return; }
     ultimaResposta = Date.now();
-    if (m.t === "ok"){ pronto = true; status("ok", m.pc ? "Conectado a " + m.pc : "Conectado"); if (window.mtSusp) window.mtSusp(m.susp || 0); if (window.mtModo) window.mtModo(!!m.tv); }
+    if (m.t === "ok"){ pronto = true; if (caiuEm){ relatar("conexao-voltou", "ficou fora " + Math.round((Date.now() - caiuEm)/1000) + " s"); caiuEm = 0; } status("ok", m.pc ? "Conectado a " + m.pc : "Conectado"); if (window.mtSusp) window.mtSusp(m.susp || 0); if (window.mtModo) window.mtModo(!!m.tv); }
     else if (m.t === "aviso"){ if (window.mtAviso) window.mtAviso(m.s); }
     else if (m.t === "remoto"){ try{ if (window.TouchCellApp && TouchCellApp.salvarRemoto) TouchCellApp.salvarRemoto(m.nome || "", m.url || ""); }catch(_){} }
     else if (m.t === "brilho"){ if (window.mtBrilho) window.mtBrilho(m.v); }
@@ -1827,8 +1840,9 @@ function conectar(){
     else if (m.t === "susp"){ if (window.mtSusp) window.mtSusp(m.resta || 0, m.agora); }
     else if (m.t === "erro"){ pronto = false; bloqueado = true; gravar("codigo", ""); codigo = ""; pedirCodigo("Código incorreto. Confira na tela do PC."); }
   };
-  este.onclose = function(){
+  este.onclose = function(e){
     if (este !== ws) return;
+    if (pronto && !caiuEm){ caiuEm = Date.now(); relatar("conexao-caiu", "código " + (e && e.code) + " " + ((e && e.reason) || "")); }
     pronto = false;
     if (!bloqueado){ status("off", "Desconectado — tentando de novo…"); agendar(); }
   };

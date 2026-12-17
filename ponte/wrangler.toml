@@ -6,6 +6,14 @@ compatibility_date = "2026-11-01"
 name = "SALAS"
 class_name = "Sala"
 
+[[durable_objects.bindings]]
+name = "ERROS"
+class_name = "Erros"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Sala"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Erros"]

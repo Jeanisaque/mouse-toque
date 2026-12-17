@@ -45,6 +45,12 @@ class TouchService : AccessibilityService() {
             "for k in 177 26 223; do input keyevent \$k; sleep 3; " +
             "echo \"k\$k:\$(dumpsys power | grep -o 'mWakefulness=[A-Za-z]*')\"; " +
             "if ! acordada; then ok=\$k; break; fi; done"
+        /** Estado de energia/tela para o relatório (TCL tem propriedades próprias). */
+        private const val ESTADO =
+            "echo \"\$(date +%T) \$(dumpsys power | grep -o 'mWakefulness=[A-Za-z]*') " +
+            "\$(dumpsys display | grep -o 'mScreenState=[A-Z_]*' | head -1) " +
+            "tcl.screen=\$(getprop sys.tcl.screen) tcl.power=\$(getprop sys.tcl.powerstatus) " +
+            "modelo=\$(getprop ro.product.model) build=\$(getprop ro.build.fingerprint)\""
         private const val ACENDER_TELA =
             "input keyevent 224; sleep 2; acordada || input keyevent \$ok; sleep 2; acordada || input keyevent 26"
     }
@@ -74,9 +80,27 @@ class TouchService : AccessibilityService() {
     private var rolarX = 0f
     private var rolando = false
 
+    /** Tela ligou/desligou (para o relatório: mostra se o Android achou que apagou). */
+    private val telaReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            Relatorio.registrar("tela", "${i.action?.substringAfterLast('.')} · interativa=${pm.isInteractive}")
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        Relatorio.iniciar(this)
         instancia = this
+        try {
+            registerReceiver(telaReceiver, android.content.IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON)
+            })
+        } catch (_: Exception) {}
+        main.postDelayed({
+            Relatorio.registrar("inicio", "serviço iniciado · admin=${AdminReceiver.ativo(this)} · " +
+                "controleCompleto=${adb?.conectado} rapido=${adb?.rapido} · erro=${adb?.ultimoErro ?: "-"}")
+        }, 20_000L)
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         medirTela()
         x = largura / 2f; y = altura / 2f
@@ -86,7 +110,7 @@ class TouchService : AccessibilityService() {
         servidor = Servidor(this, nome,
             aoComando = { msg, con -> main.post { tratar(msg, con) } },
             aoMudarConexoes = { n -> main.post { conectados = n; mostrarCursor(n > 0 && modoMouse) } },
-            aoConectar = { con -> avisarAtualizacao(con); con.enviar(statusDesligar().toString()) },
+            aoConectar = { con -> avisarAtualizacao(con); con.enviar(statusDesligar().toString()); Relatorio.enviar() },
             icone = { nome -> iconeApp(nome) }
         ).also { it.iniciar() }
         verificarAtualizacao()
@@ -119,6 +143,8 @@ class TouchService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        Relatorio.registrar("servico-parou", "onDestroy do serviço de acessibilidade")
+        try { unregisterReceiver(telaReceiver) } catch (_: Exception) {}
         adb?.fechar()
         servidor?.parar()
         cursor?.let { try { wm.removeView(it) } catch (_: Exception) {} }
@@ -127,7 +153,7 @@ class TouchService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-    override fun onInterrupt() {}
+    override fun onInterrupt() { Relatorio.registrar("interrompido", "onInterrupt") }
 
     // ---------------------------------------------------------------- tela
 
@@ -593,6 +619,19 @@ class TouchService : AccessibilityService() {
 
     /** Tenta desligar de vários jeitos, conferindo se a tela realmente apagou. */
     private fun desligarAgora() {
+        val pm0 = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val adm = AdminReceiver.ativo(this)
+        val a0 = adb
+        Relatorio.registrar("desligar", "pedido · admin=$adm · controleCompleto=${a0?.conectado} rapido=${a0?.rapido} · " +
+            "interativa=${pm0.isInteractive} · erroAdb=${a0?.ultimoErro ?: "-"}")
+        // estado real da TV antes (pela depuração, se tiver)
+        if (a0 != null && a0.conectado) a0.executar(ESTADO) { s -> Relatorio.registrar("desligar-antes", s ?: "sem resposta") }
+        // e depois: roda quando a TV voltar a funcionar (se ela dormiu, só quando acordar)
+        main.postDelayed({
+            Relatorio.registrar("desligar-depois", "interativa=${pm0.isInteractive}")
+            val a1 = adb
+            if (a1 != null && a1.conectado) a1.executar(ESTADO) { s -> Relatorio.registrar("desligar-depois-adb", s ?: "sem resposta") }
+        }, 6_000L)
         // 1º: administrador do dispositivo (apaga direto, sem depuração e sem rede)
         if (AdminReceiver.apagar(this)) return
         val a = adb

@@ -1,7 +1,7 @@
 {
-  "versao": "1.28",
+  "versao": "1.29",
   "novidades": [
-    "Botão \"Procurar atualização\" nos Ajustes do app do celular",
-    "Conexão em casa mais firme: não perde mais o PC no mesmo Wi-Fi"
+    "Leitor de erros: o app do celular envia os erros para serem corrigidos (sem dados pessoais)",
+    "Botão \"Procurar atualização\" nos Ajustes do app do celular"
   ]
 }
