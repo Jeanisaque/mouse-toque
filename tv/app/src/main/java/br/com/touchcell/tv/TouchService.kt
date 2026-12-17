@@ -532,6 +532,34 @@ class TouchService : AccessibilityService() {
 
     // ---------------------------------------------------------------- apps, busca, configurações
 
+    private var entradaAtual = -1
+
+    /**
+     * Botão Entrada: vai direto para a próxima entrada HDMI pela lista de entradas do
+     * Android (não depende da tecla Entrada, que pode estar quebrada na TV — caso da TCL G09).
+     */
+    private fun trocarEntrada(con: Servidor.Conexao) {
+        val lista = try {
+            val tim = getSystemService(Context.TV_INPUT_SERVICE) as android.media.tv.TvInputManager
+            tim.tvInputList
+                .filter { it.isPassthroughInput && it.parentId == null }
+                .sortedBy { it.id }
+        } catch (e: Exception) { emptyList() }
+        val nomes = lista.joinToString { "${it.id}=${it.loadLabel(this)}" }
+        if (lista.isEmpty()) {
+            Relatorio.registrar("entrada", "nenhuma entrada na lista; tentando a tecla")
+            teclaReal(KeyEvent.KEYCODE_TV_INPUT, 1) { avisar(con, "Não achei as entradas da TV") }
+            return
+        }
+        entradaAtual = (entradaAtual + 1) % lista.size
+        val e = lista[entradaAtual]
+        val nome = e.loadLabel(this).toString()
+        val ok = abrir(Intent(Intent.ACTION_VIEW, android.media.tv.TvContract.buildChannelUriForPassthroughInput(e.id)), null)
+        Relatorio.registrar("entrada", "foi para ${e.id} ($nome) ok=$ok · lista: $nomes")
+        if (ok) avisar(con, "Entrada: $nome  (toque de novo para a próxima)")
+        else teclaReal(KeyEvent.KEYCODE_TV_INPUT, 1) { avisar(con, "A TV não deixou trocar a entrada") }
+    }
+
     private fun abrir(i: Intent, con: Servidor.Conexao?): Boolean {
         return try {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); true
@@ -759,14 +787,7 @@ class TouchService : AccessibilityService() {
             "esc" -> teclaReal(KeyEvent.KEYCODE_BACK, 1) { performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) }
             "win" -> irParaInicio()
             // botão de entrada do controle (quadrado com seta): troca HDMI/fonte
-            "entrada" -> {
-                teclaReal(KeyEvent.KEYCODE_TV_INPUT, 1) {
-                    try {
-                        abrir(Intent("android.settings.TV_INPUT_SETTINGS"), con)
-                    } catch (_: Exception) { avisar(con, "Ative o Controle completo para usar a Entrada") }
-                }
-                Relatorio.registrar("entrada", "controleCompleto=${adb?.conectado}")
-            }
+            "entrada" -> trocarEntrada(con)
             "up", "down", "left", "right" -> {
                 val codigo = when (k) {
                     "up" -> KeyEvent.KEYCODE_DPAD_UP; "down" -> KeyEvent.KEYCODE_DPAD_DOWN

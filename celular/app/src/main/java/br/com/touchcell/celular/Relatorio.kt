@@ -20,6 +20,7 @@ object Relatorio {
     private const val MAX_ARQUIVO = 200_000L
     @Volatile private var iniciado = false
     @Volatile private var enviando = false
+    @Volatile private var enviandoDesde = 0L
     private lateinit var app: Context
 
     private fun arquivo() = File(app.filesDir, "relatorios.jsonl")
@@ -70,10 +71,20 @@ object Relatorio {
         f.appendText(r.toString() + "\n")
     }
 
+    /** Apaga as primeiras n linhas do arquivo (jÃ¡ enviadas ou quebradas). */
+    private fun tirar(n: Int) = synchronized(this) {
+        val f = arquivo()
+        val atuais = if (f.exists()) f.readLines().filter { it.isNotBlank() } else emptyList()
+        val resto = atuais.drop(n)
+        if (resto.isEmpty()) f.delete() else f.writeText(resto.joinToString("\n") + "\n")
+    }
+
     /** Manda o que estiver guardado (atÃ© 20 por vez) e apaga o que chegou. */
     fun enviar() {
-        if (!iniciado || enviando) return
+        // envio travado (rede caiu no meio) nÃ£o pode bloquear para sempre
+        if (!iniciado || (enviando && System.currentTimeMillis() - enviandoDesde < 60_000L)) return
         enviando = true
+        enviandoDesde = System.currentTimeMillis()
         thread(isDaemon = true) {
             try {
                 repeat(5) {
@@ -82,7 +93,10 @@ object Relatorio {
                     }
                     if (linhas.isEmpty()) return@thread
                     val lote = linhas.take(20)
-                    val corpo = JSONArray().apply { lote.forEach { put(JSONObject(it)) } }.toString()
+                    // linha cortada (TV desligada da tomada no meio da gravaÃ§Ã£o) nÃ£o pode travar o envio
+                    val validos = lote.mapNotNull { try { JSONObject(it) } catch (_: Exception) { null } }
+                    if (validos.isEmpty()) { tirar(lote.size); return@repeat }
+                    val corpo = JSONArray().apply { validos.forEach { put(it) } }.toString()
                     val c = URL(URL_ERROS).openConnection() as HttpURLConnection
                     c.connectTimeout = 10000; c.readTimeout = 15000
                     c.requestMethod = "POST"; c.doOutput = true
@@ -91,12 +105,7 @@ object Relatorio {
                     val ok = c.responseCode == 200
                     c.disconnect()
                     if (!ok) return@thread
-                    synchronized(this) {
-                        val f = arquivo()
-                        val atuais = if (f.exists()) f.readLines().filter { it.isNotBlank() } else emptyList()
-                        val resto = atuais.drop(lote.size)
-                        if (resto.isEmpty()) f.delete() else f.writeText(resto.joinToString("\n") + "\n")
-                    }
+                    tirar(lote.size)
                 }
             } catch (_: Throwable) {
                 // sem internet agora: fica guardado para a prÃ³xima
