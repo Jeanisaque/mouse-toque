@@ -1730,7 +1730,7 @@ body.digitando .teclas button{height:34px;font-size:12.5px}
       <div id="turbo-apps"></div>
       <h3 class="subtitulo turbo-tela">💡 Imagem sumiu?</h3>
       <p class="dica-susp">Se a tela ficar preta mas o som continuar, apaga e acende a tela em uns 4 segundos.</p>
-      <button class="mini turbo-grande" id="tv-tela">💡 Reiniciar imagem</button>
+      <button class="mini turbo-grande" id="tv-tela">🔄 Reiniciar a TV</button>
     </div>
     <button class="ok-btn" id="fechar-config">Pronto</button>
     <div class="creditos">Touch Cell {{VERSAO}}<br>Criado pelos irmãos <b>Joel Andrade</b> e <b>Isaque Andrade</b></div>

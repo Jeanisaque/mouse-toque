@@ -595,19 +595,11 @@ class TouchService : AccessibilityService() {
     private fun desligarAgora() {
         val a = adb
         if (a != null && a.conectado) {
-            // pela depuração: testa TV Power, Power e Dormir, conferindo se a tela apagou;
-            // se a TV ignorar todas, desliga o sistema (como tirar da tomada, mas com segurança)
+            // Testado na TCL (Google TV 11): só a tecla Dormir (223) desliga. Power (26) é
+            // ignorada e TV Power (177) é tratada pela TCL; apertar várias em sequência podia
+            // religar a TV. Ao dormir a TV desliga o Wi-Fi, então não dá para esperar resposta.
             servidor?.avisarTodos(JSONObject().put("t", "aviso").put("s", "Desligando a TV…"))
-            a.executar(APAGAR_TELA + "; echo \"tecla=\$ok\"") { saida ->
-                val tecla = Regex("tecla=(\\S*)").find(saida ?: "")?.groupValues?.get(1).orEmpty()
-                if (tecla.isNotEmpty()) return@executar
-                if (saida == null) {
-                    servidor?.avisarTodos(JSONObject().put("t", "aviso").put("s", "A depuração da TV não respondeu. Reabra o Touch Cell TV na TV."))
-                    return@executar
-                }
-                servidor?.avisarTodos(JSONObject().put("t", "aviso").put("s", "A TV ignorou as teclas; desligando pelo sistema… · " + resumo(saida)))
-                a.comando("svc power shutdown")
-            }
+            a.tecla(KeyEvent.KEYCODE_SLEEP, 1) { a.comando("input keyevent 223") }
             return
         }
         val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
@@ -645,16 +637,10 @@ class TouchService : AccessibilityService() {
             con.enviar(JSONObject().put("t", "aviso").put("s", "Precisa do Controle completo ativo na TV").toString())
             return
         }
-        con.enviar(JSONObject().put("t", "aviso").put("s", "Reiniciando a imagem… (até 15 segundos)").toString())
-        a.executar(APAGAR_TELA + "; if [ -n \"\$ok\" ]; then sleep 2; " + ACENDER_TELA + "; fi; echo \"tecla=\$ok\"") { saida ->
-            val tecla = Regex("tecla=(\\S*)").find(saida ?: "")?.groupValues?.get(1).orEmpty()
-            val txt = when {
-                saida == null -> "A depuração da TV não respondeu. Reabra o Touch Cell TV na TV."
-                tecla.isEmpty() -> "A TV ignorou as teclas de energia · " + resumo(saida)
-                else -> "Imagem reiniciada (tecla ${nomeTecla(tecla)})"
-            }
-            servidor?.avisarTodos(JSONObject().put("t", "aviso").put("s", txt))
-        }
+        // Apagar e acender rápido deixou o painel da TCL com listras (a placa do painel não
+        // reinicia direito). Reiniciar a TV inteira é o jeito seguro de voltar a imagem.
+        servidor?.avisarTodos(JSONObject().put("t", "aviso").put("s", "Reiniciando a TV… volta em cerca de 1 minuto"))
+        main.postDelayed({ a.comando("reboot") }, 800)
     }
 
     /** Resumo do teste para mostrar no celular (ex.: "antes:Awake k177:Awake k26:Awake"). */
