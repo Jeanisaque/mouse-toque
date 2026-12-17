@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="admin_descricao">Permite que o Touch Cell TV apague a TV quando você aperta Desligar no celular. Ele só usa a permissão de bloquear a tela.</string>
     <string name="descricao_acessibilidade">Permite que o Touch Cell TV mostre um cursor na tela e clique, role e digite pelos comandos enviados do seu celular. Nenhum dado sai da sua rede. Criado pelos irmãos Joel Andrade e Isaque Andrade.</string>
 </resources>

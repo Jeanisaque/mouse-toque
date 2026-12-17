@@ -593,6 +593,8 @@ class TouchService : AccessibilityService() {
 
     /** Tenta desligar de vários jeitos, conferindo se a tela realmente apagou. */
     private fun desligarAgora() {
+        // 1º: administrador do dispositivo (apaga direto, sem depuração e sem rede)
+        if (AdminReceiver.apagar(this)) return
         val a = adb
         if (a != null && a.conectado) {
             // Testado na TCL (Google TV 11): só a tecla Dormir (223) desliga. Power (26) é
@@ -613,7 +615,7 @@ class TouchService : AccessibilityService() {
             if (!pm.isInteractive) return                 // já desligou
             if (i >= tentativas.size) {
                 android.widget.Toast.makeText(this, "Touch Cell TV: não consegui desligar a TV", android.widget.Toast.LENGTH_LONG).show()
-                servidor?.avisarTodos(JSONObject().put("t", "aviso").put("s", "A TV não aceitou o comando de desligar"))
+                servidor?.avisarTodos(JSONObject().put("t", "aviso").put("s", "A TV não aceitou o comando de desligar. Abra o Touch Cell TV na TV e clique em \"Permitir desligar a TV pelo celular\""))
                 return
             }
             val nomes = listOf("tecla Dormir", "tecla Power", "comando de desligar", "bloquear a tela")

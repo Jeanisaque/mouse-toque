@@ -39,6 +39,8 @@ class MainActivity : Activity() {
     private lateinit var completo: TextView
     private lateinit var botaoCompleto: Button
     private lateinit var botaoPermitir: Button
+    private lateinit var desligarTxt: TextView
+    private lateinit var botaoDesligar: Button
     private var urlAtual = ""
     @Volatile private var atualizando = false
 
@@ -81,6 +83,11 @@ class MainActivity : Activity() {
             text = "Ativar controle completo"
             setOnClickListener { ativarCompleto() }
         }
+        desligarTxt = rotulo(15f, Color.parseColor("#A9B0BF")).apply { setPadding(0, dp(12), 0, dp(4)) }
+        botaoDesligar = Button(this).apply {
+            text = "Permitir desligar a TV pelo celular"
+            setOnClickListener { pedirAdmin() }
+        }
         aviso = rotulo(16f, Color.parseColor("#8FB4FF")).apply { setPadding(0, dp(10), 0, 0); visibility = View.GONE }
         botaoPermitir = Button(this).apply {
             text = "Permitir atualizações automáticas"
@@ -94,6 +101,7 @@ class MainActivity : Activity() {
         raiz.addView(titulo); raiz.addView(texto); raiz.addView(qr)
         raiz.addView(endereco); raiz.addView(estado); raiz.addView(botao)
         raiz.addView(completo); raiz.addView(botaoCompleto)
+        raiz.addView(desligarTxt); raiz.addView(botaoDesligar)
         raiz.addView(aviso); raiz.addView(botaoPermitir); raiz.addView(creditos)
         val rolagem = android.widget.ScrollView(this).apply {
             isFillViewport = true
@@ -188,6 +196,33 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Pede a permissão de administrador (só "bloquear a tela") para desligar pelo celular. */
+    private fun pedirAdmin() {
+        val i = Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+            .putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN, AdminReceiver.componente(this))
+            .putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                "Assim o botão Desligar do celular apaga a TV, mesmo sem o Controle completo.")
+        try { startActivity(i) }
+        catch (e: Exception) {
+            try { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) } catch (_: Exception) {}
+            android.widget.Toast.makeText(this,
+                "Ative o Touch Cell TV em Segurança › Apps de administrador do dispositivo",
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun mostrarDesligar() {
+        if (AdminReceiver.ativo(this)) {
+            desligarTxt.text = "✓ Desligar pelo celular ativo"
+            desligarTxt.setTextColor(Color.parseColor("#2ECC71"))
+            botaoDesligar.visibility = View.GONE
+        } else {
+            desligarTxt.text = "Para o botão Desligar do celular apagar a TV:"
+            desligarTxt.setTextColor(Color.parseColor("#A9B0BF"))
+            botaoDesligar.visibility = View.VISIBLE
+        }
+    }
+
     private fun abrirAcessibilidade() {
         try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         catch (e: Exception) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
@@ -204,12 +239,16 @@ class MainActivity : Activity() {
             botao.visibility = View.VISIBLE
             completo.visibility = View.GONE
             botaoCompleto.visibility = View.GONE
+            desligarTxt.visibility = View.GONE
+            botaoDesligar.visibility = View.GONE
             if (!botao.isFocused) botao.requestFocus()
             return
         }
         botao.visibility = View.GONE
         completo.visibility = View.VISIBLE
         mostrarCompleto(servico)
+        desligarTxt.visibility = View.VISIBLE
+        mostrarDesligar()
         qr.visibility = View.VISIBLE
         endereco.visibility = View.VISIBLE
         estado.visibility = View.VISIBLE
