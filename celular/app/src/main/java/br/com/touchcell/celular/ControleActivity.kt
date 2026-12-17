@@ -39,6 +39,39 @@ class ControleActivity : Activity() {
         /** O PC manda o endereço da ponte: guarda para controlar de qualquer rede. */
         @JavascriptInterface
         fun salvarRemoto(nome: String, url: String) { Descoberta.salvarRemoto(this@ControleActivity, nome, url) }
+
+        /** Botão "Procurar atualização" dos Ajustes. */
+        @JavascriptInterface
+        fun procurarAtualizacao() { runOnUiThread { procurarManual() } }
+
+        @JavascriptInterface
+        fun versaoApp(): String = versaoNome()
+    }
+
+    private fun versaoNome(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    } catch (_: Exception) { "" }
+
+    private fun procurarManual() {
+        Toast.makeText(this, "Procurando atualização…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val nova = Atualizador.verificar(this)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                when {
+                    nova -> android.app.AlertDialog.Builder(this)
+                        .setTitle("Versão nova do Touch Cell")
+                        .setMessage("A versão ${Atualizador.nomePublicado} está disponível. Atualizar agora?")
+                        .setPositiveButton("Atualizar") { _, _ -> atualizar() }
+                        .setNegativeButton("Depois", null)
+                        .show()
+                    Atualizador.versaoPublicada == 0L -> Toast.makeText(this,
+                        "Não consegui verificar agora. Confira a internet e tente de novo.", Toast.LENGTH_LONG).show()
+                    else -> Toast.makeText(this,
+                        "Você já tem a versão mais nova (${versaoNome()})", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
     }
 
     @SuppressLint("SetJavaScriptEnabled")

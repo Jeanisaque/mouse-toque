@@ -34,7 +34,7 @@ import webbrowser
 
 APP_NOME = "Touch Cell"
 CREDITOS = "Criado pelos irmãos Joel Andrade e Isaque Andrade"
-VERSAO = "1.27"
+VERSAO = "1.28"
 # De onde vêm as atualizações (repositório público no GitHub)
 URL_ATUALIZACAO = os.environ.get(
     "MOUSE_TOQUE_URL", "https://raw.githubusercontent.com/Jeanisaque/mouse-toque/main/")
@@ -1729,8 +1729,13 @@ body.digitando .teclas button{height:34px;font-size:12.5px}
       <p class="dica-susp">Desative os apps que você não usa: eles param de rodar escondidos e a TV fica mais leve. Dá pra reativar quando quiser.</p>
       <div id="turbo-apps"></div>
       <h3 class="subtitulo turbo-tela">💡 Imagem sumiu?</h3>
-      <p class="dica-susp">Se a tela ficar preta mas o som continuar, apaga e acende a tela em uns 4 segundos.</p>
+      <p class="dica-susp">Se a tela ficar preta mas o som continuar, reinicia a TV inteira (volta em cerca de 1 minuto).</p>
       <button class="mini turbo-grande" id="tv-tela">🔄 Reiniciar a TV</button>
+    </div>
+    <div id="app-atualizar" hidden>
+      <h3 class="subtitulo">Atualização do app</h3>
+      <p class="dica-susp" id="app-versao"></p>
+      <button class="mini turbo-grande" id="app-procurar">🔍 Procurar atualização</button>
     </div>
     <button class="ok-btn" id="fechar-config">Pronto</button>
     <div class="creditos">Touch Cell {{VERSAO}}<br>Criado pelos irmãos <b>Joel Andrade</b> e <b>Isaque Andrade</b></div>
@@ -2244,6 +2249,12 @@ document.querySelectorAll(".tprot").forEach(function(b){
   });
 });
 el("tv-tela").addEventListener("click", function(){ vibrar(15); enviar({t:"k", k:"tela"}); });
+// "Procurar atualização": só aparece dentro do app do celular (versões que têm o botão)
+if (window.TouchCellApp && TouchCellApp.procurarAtualizacao){
+  el("app-atualizar").hidden = false;
+  try { el("app-versao").textContent = "Versão do app no celular: " + TouchCellApp.versaoApp(); } catch(e){}
+  el("app-procurar").addEventListener("click", function(){ vibrar(15); TouchCellApp.procurarAtualizacao(); });
+}
 // desligar a TV pela tela principal (toque duas vezes pra confirmar)
 let powerConfirma = 0;
 const tvPower = el("tv-power");

@@ -1,7 +1,7 @@
 {
-  "versao": "1.27",
+  "versao": "1.28",
   "novidades": [
-    "Conexão em casa mais firme: não perde mais o PC no mesmo Wi-Fi",
-    "O Touch Cell religa sozinho a liberação do Firewall se ela cair"
+    "Botão \"Procurar atualização\" nos Ajustes do app do celular",
+    "Conexão em casa mais firme: não perde mais o PC no mesmo Wi-Fi"
   ]
 }

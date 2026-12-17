@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     private lateinit var botaoPermitir: Button
     private lateinit var desligarTxt: TextView
     private lateinit var botaoDesligar: Button
+    private lateinit var botaoAtualizar: Button
     private var urlAtual = ""
     @Volatile private var atualizando = false
 
@@ -94,6 +95,10 @@ class MainActivity : Activity() {
             visibility = View.GONE
             setOnClickListener { abrirPermissaoInstalar() }
         }
+        botaoAtualizar = Button(this).apply {
+            text = "Procurar atualização  ·  versão ${versaoNome()}"
+            setOnClickListener { procurarAtualizacao(manual = true) }
+        }
         val creditos = rotulo(14f, Color.parseColor("#8B93A4")).apply {
             text = "Criado pelos irmãos Joel Andrade e Isaque Andrade"
             setPadding(0, dp(18), 0, 0)
@@ -102,7 +107,7 @@ class MainActivity : Activity() {
         raiz.addView(endereco); raiz.addView(estado); raiz.addView(botao)
         raiz.addView(completo); raiz.addView(botaoCompleto)
         raiz.addView(desligarTxt); raiz.addView(botaoDesligar)
-        raiz.addView(aviso); raiz.addView(botaoPermitir); raiz.addView(creditos)
+        raiz.addView(aviso); raiz.addView(botaoPermitir); raiz.addView(botaoAtualizar); raiz.addView(creditos)
         val rolagem = android.widget.ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(Color.parseColor("#0F1115"))
@@ -129,10 +134,23 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun procurarAtualizacao() {
+    private fun versaoNome(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    } catch (_: Exception) { "" }
+
+    /** manual = clicou em "Procurar atualização": sempre responde, mesmo sem versão nova. */
+    private fun procurarAtualizacao(manual: Boolean = false) {
         if (atualizando) return
+        if (manual) { aviso.visibility = View.VISIBLE; aviso.text = "Procurando atualização…" }
         Thread {
-            if (!Atualizador.verificar(this)) return@Thread
+            if (!Atualizador.verificar(this)) {
+                if (manual) runOnUiThread {
+                    aviso.text = if (Atualizador.versaoPublicada == 0L)
+                        "Não consegui verificar agora. Confira a internet da TV e tente de novo."
+                    else "Você já tem a versão mais nova (${versaoNome()})."
+                }
+                return@Thread
+            }
             runOnUiThread {
                 aviso.visibility = View.VISIBLE
                 if (!podeInstalar()) {
