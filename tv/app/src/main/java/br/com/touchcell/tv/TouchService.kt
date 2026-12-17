@@ -532,13 +532,48 @@ class TouchService : AccessibilityService() {
 
     // ---------------------------------------------------------------- apps, busca, configurações
 
+    // ---------------------------------------------------------------- controle remoto
+    /** Durante o teste do controle: recebe cada tecla apertada (Bluetooth ou infravermelho). */
+    @Volatile var aprendendo: ((KeyEvent) -> Unit)? = null
+    @Volatile private var consertarEntrada = false
+    @Volatile private var teclaEntrada = KeyEvent.KEYCODE_TV_INPUT
+
+    fun recarregarControle() {
+        val p = getSharedPreferences("controle", Context.MODE_PRIVATE)
+        consertarEntrada = p.getBoolean("consertarEntrada", false)
+        teclaEntrada = p.getInt("teclaEntrada", KeyEvent.KEYCODE_TV_INPUT)
+    }
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        // teclas que o próprio Touch Cell injeta (deviceId -1) passam direto: evita laço
+        if (event.deviceId == android.view.KeyCharacterMap.VIRTUAL_KEYBOARD) return false
+        aprendendo?.let { cb -> if (event.action == KeyEvent.ACTION_UP) main.post { cb(event) } }
+        if (consertarEntrada && event.keyCode == teclaEntrada) {
+            if (event.action == KeyEvent.ACTION_UP) main.post { trocarEntrada(null) }
+            return true
+        }
+        return false
+    }
+
+    /** Se o servidor do celular não responder, recomeça ele. */
+    fun reiniciarServidor() {
+        try { servidor?.parar(); servidor?.iniciar() } catch (_: Exception) {}
+    }
+
     private var entradaAtual = -1
 
     /**
      * Botão Entrada: vai direto para a próxima entrada HDMI pela lista de entradas do
      * Android (não depende da tecla Entrada, que pode estar quebrada na TV — caso da TCL G09).
      */
-    private fun trocarEntrada(con: Servidor.Conexao) {
+    fun trocarEntrada(con: Servidor.Conexao?) {
+        val diz: (String) -> Unit = { s ->
+            if (con != null) avisar(con, s)
+            else {
+                servidor?.avisarTodos(JSONObject().put("t", "aviso").put("s", s))
+                android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
         val lista = try {
             val tim = getSystemService(Context.TV_INPUT_SERVICE) as android.media.tv.TvInputManager
             tim.tvInputList
@@ -548,7 +583,9 @@ class TouchService : AccessibilityService() {
         val nomes = lista.joinToString { "${it.id}=${it.loadLabel(this)}" }
         if (lista.isEmpty()) {
             Relatorio.registrar("entrada", "nenhuma entrada na lista; tentando a tecla")
-            teclaReal(KeyEvent.KEYCODE_TV_INPUT, 1) { avisar(con, "Não achei as entradas da TV") }
+            // veio do próprio controle (con nulo): não reenvia a tecla, para não entrar em laço
+            if (con == null) diz("Não achei as entradas da TV")
+            else teclaReal(KeyEvent.KEYCODE_TV_INPUT, 1) { diz("Não achei as entradas da TV") }
             return
         }
         entradaAtual = (entradaAtual + 1) % lista.size
@@ -556,8 +593,9 @@ class TouchService : AccessibilityService() {
         val nome = e.loadLabel(this).toString()
         val ok = abrir(Intent(Intent.ACTION_VIEW, android.media.tv.TvContract.buildChannelUriForPassthroughInput(e.id)), null)
         Relatorio.registrar("entrada", "foi para ${e.id} ($nome) ok=$ok · lista: $nomes")
-        if (ok) avisar(con, "Entrada: $nome  (toque de novo para a próxima)")
-        else teclaReal(KeyEvent.KEYCODE_TV_INPUT, 1) { avisar(con, "A TV não deixou trocar a entrada") }
+        if (ok) diz("Entrada: $nome  (aperte de novo para a próxima)")
+        else if (con == null) diz("A TV não deixou trocar a entrada")
+        else teclaReal(KeyEvent.KEYCODE_TV_INPUT, 1) { diz("A TV não deixou trocar a entrada") }
     }
 
     private fun abrir(i: Intent, con: Servidor.Conexao?): Boolean {
