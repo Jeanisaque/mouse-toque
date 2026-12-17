@@ -633,9 +633,25 @@ class TouchService : AccessibilityService() {
             if (a1 != null && a1.conectado) a1.executar(ESTADO) { s -> Relatorio.registrar("desligar-depois-adb", s ?: "sem resposta") }
         }, 6_000L)
         // 1º: administrador do dispositivo (apaga direto, sem depuração e sem rede)
-        if (AdminReceiver.apagar(this)) return
         val a = adb
         if (a != null && a.conectado) {
+            // Relatório da TCL G09: o administrador (lockNow) faz o Android dormir, mas o painel
+            // da TCL continua aceso (sys.tcl.screen=on, imagem parada). A tecla Dormir pela
+            // depuração passa pelo caminho da TCL (sys.tcl.screen=standby). Se mesmo assim o
+            // painel ficar aceso, manda uma vez a tecla de energia da TCL (177). Uma só, sem ciclo.
+            main.postDelayed({
+                a.executar("getprop sys.tcl.screen") { s ->
+                    val st = s?.trim().orEmpty()
+                    Relatorio.registrar("desligar-sleep", "tcl.screen=${st.ifEmpty { "sem resposta" }}")
+                    if (st == "on") {
+                        a.comando("input keyevent 177")
+                        Relatorio.registrar("desligar-177", "painel continuou aceso; enviei TV_POWER")
+                        main.postDelayed({
+                            a.executar(ESTADO) { r -> Relatorio.registrar("desligar-177-depois", r ?: "sem resposta") }
+                        }, 4_000L)
+                    }
+                }
+            }, 3_000L)
             // Testado na TCL (Google TV 11): só a tecla Dormir (223) desliga. Power (26) é
             // ignorada e TV Power (177) é tratada pela TCL; apertar várias em sequência podia
             // religar a TV. Ao dormir a TV desliga o Wi-Fi, então não dá para esperar resposta.
@@ -643,6 +659,8 @@ class TouchService : AccessibilityService() {
             a.tecla(KeyEvent.KEYCODE_SLEEP, 1) { a.comando("input keyevent 223") }
             return
         }
+        // sem depuração: administrador do dispositivo
+        if (AdminReceiver.apagar(this)) return
         val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
         val tentativas = listOf<() -> Unit>(
             { teclaReal(KeyEvent.KEYCODE_SLEEP, 1) {} },
@@ -740,6 +758,15 @@ class TouchService : AccessibilityService() {
         when (k) {
             "esc" -> teclaReal(KeyEvent.KEYCODE_BACK, 1) { performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) }
             "win" -> irParaInicio()
+            // botão de entrada do controle (quadrado com seta): troca HDMI/fonte
+            "entrada" -> {
+                teclaReal(KeyEvent.KEYCODE_TV_INPUT, 1) {
+                    try {
+                        abrir(Intent("android.settings.TV_INPUT_SETTINGS"), con)
+                    } catch (_: Exception) { avisar(con, "Ative o Controle completo para usar a Entrada") }
+                }
+                Relatorio.registrar("entrada", "controleCompleto=${adb?.conectado}")
+            }
             "up", "down", "left", "right" -> {
                 val codigo = when (k) {
                     "up" -> KeyEvent.KEYCODE_DPAD_UP; "down" -> KeyEvent.KEYCODE_DPAD_DOWN

@@ -1514,7 +1514,8 @@ body.digitando #controle{display:none}
 .app-btn.icone img{width:100%;height:100%;object-fit:cover;display:block}
 body.modo-tv #tv-ctl{display:flex;flex-direction:column;gap:8px;margin-top:8px}
 body.modo-tv.digitando #tv-ctl{display:none}
-.tv-linha1{display:grid;grid-template-columns:2fr 1fr;gap:8px}
+.tv-linha1{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px}
+.tv-entrada{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:14px !important}
 .tv-linha2{display:grid;grid-template-columns:3fr 1fr;gap:8px}
 .tv-btn{height:56px;background:var(--pad2);border:1px solid var(--borda);border-radius:14px;font-size:15px;touch-action:none}
 .tv-linha1 .tv-btn{height:72px;font-size:17px;font-weight:600}
@@ -1601,6 +1602,7 @@ body.digitando .teclas button{height:34px;font-size:12.5px}
   <div class="tv-linha1">
     <button class="tv-btn tv-voltar" data-acao="esc">← Voltar</button>
     <button class="tv-btn" data-acao="win">⌂ Início</button>
+    <button class="tv-btn tv-entrada" data-acao="entrada" aria-label="Entrada (HDMI)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5"></path><path d="M3 12h11"></path><path d="M10 8l4 4-4 4"></path></svg><span>Entrada</span></button>
   </div>
   <div class="dpad">
     <button class="tv-btn dp cima" data-acao="up" data-repete aria-label="Para cima">▲</button>
@@ -1631,6 +1633,7 @@ body.digitando .teclas button{height:34px;font-size:12.5px}
   <div class="tv-linha1">
     <button class="tv-btn tv-voltar" data-acao="esc">← Voltar</button>
     <button class="tv-btn" data-acao="win">⌂ Início</button>
+    <button class="tv-btn tv-entrada" data-acao="entrada" aria-label="Entrada (HDMI)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5"></path><path d="M3 12h11"></path><path d="M10 8l4 4-4 4"></path></svg><span>Entrada</span></button>
   </div>
   <div class="tv-linha2">
     <div class="vol-grupo" role="group" aria-label="Volume">
