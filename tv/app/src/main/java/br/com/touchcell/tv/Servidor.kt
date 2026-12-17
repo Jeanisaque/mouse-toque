@@ -232,6 +232,11 @@ class Servidor(
         fun enviar(texto: String) = enviarBruto(texto.toByteArray(Charsets.UTF_8), 0x1)
 
         fun enviarBruto(dados: ByteArray, op: Int) {
+            // Android proíbe rede na thread principal (travava o app ao Desligar): manda por fora
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                ENVIO.execute { enviarBruto(dados, op) }
+                return
+            }
             synchronized(trava) {
                 try {
                     val n = dados.size
@@ -250,5 +255,9 @@ class Servidor(
         }
 
         fun fechar() { try { s.close() } catch (_: IOException) {} }
+
+        companion object {
+            private val ENVIO = java.util.concurrent.Executors.newSingleThreadExecutor()
+        }
     }
 }

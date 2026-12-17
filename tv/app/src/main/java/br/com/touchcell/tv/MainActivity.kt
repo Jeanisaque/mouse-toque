@@ -28,6 +28,13 @@ import java.net.NetworkInterface
 /** Tela da TV: mostra o QR code para o celular, ou como ativar o serviço. */
 class MainActivity : Activity() {
 
+    companion object {
+        /** Quando a última instalação foi entregue ao Android (evita o loop de reinstalar). */
+        @Volatile var instalouEm = 0L
+        /** Último resultado do instalador (preenchido pelo InstaladorReceiver). */
+        @Volatile var resultadoInstalacao: String? = null
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var titulo: TextView
     private lateinit var texto: TextView
@@ -155,6 +162,12 @@ class MainActivity : Activity() {
             }
             runOnUiThread {
                 aviso.visibility = View.VISIBLE
+                // acabou de mandar instalar: não começa outra por cima (era o loop)
+                if (!manual && System.currentTimeMillis() - instalouEm < 180_000L) {
+                    aviso.text = resultadoInstalacao?.let { "A instalação não terminou: $it\nClique em Procurar atualização para tentar de novo." }
+                        ?: "Instalando a versão ${Atualizador.nomePublicado}… Se a TV não pedir confirmação, clique em Procurar atualização."
+                    return@runOnUiThread
+                }
                 if (!podeInstalar()) {
                     aviso.text = "Versão nova disponível (${Atualizador.nomePublicado}). " +
                         "Permita uma vez que o Touch Cell instale atualizações:"
@@ -171,12 +184,15 @@ class MainActivity : Activity() {
     private fun instalarAtualizacao() {
         if (atualizando) return
         atualizando = true
+        resultadoInstalacao = null
+        Relatorio.registrar("atualizar", "baixando ${Atualizador.nomePublicado} (instalada ${versaoNome()})")
         aviso.text = "Baixando a versão ${Atualizador.nomePublicado}…"
         Thread {
             val ok = try {
                 Atualizador.baixarEInstalar(this) { pct -> runOnUiThread { aviso.text = "Baixando a versão ${Atualizador.nomePublicado}… $pct%" } }
             } catch (e: Exception) { false }
             runOnUiThread {
+                if (ok) instalouEm = System.currentTimeMillis()
                 aviso.text = if (ok) "Confirme a instalação na tela da TV (clique em Atualizar)."
                     else "Não consegui baixar a atualização. Tento de novo da próxima vez."
                 atualizando = false

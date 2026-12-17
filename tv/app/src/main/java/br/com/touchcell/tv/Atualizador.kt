@@ -103,7 +103,23 @@ object Atualizador {
 /** Recebe a resposta do instalador e abre a tela de confirmação da TV. */
 class InstaladorReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -999) == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+        val st = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)
+        if (st != PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            // resultado final da instalação (sucesso ou motivo da falha) vai pro leitor de erros
+            val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""
+            Relatorio.iniciar(ctx)
+            Relatorio.registrar(if (st == PackageInstaller.STATUS_SUCCESS) "atualizar-ok" else "atualizar-falhou",
+                "status=$st $msg")
+            if (st != PackageInstaller.STATUS_SUCCESS) {
+                MainActivity.resultadoInstalacao = when (st) {
+                    PackageInstaller.STATUS_FAILURE_ABORTED -> "cancelada"
+                    PackageInstaller.STATUS_FAILURE_STORAGE -> "falta espaço na TV"
+                    PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "conflito com a versão instalada ($msg)"
+                    else -> msg.ifBlank { "erro $st" }
+                }
+            }
+        }
+        if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             @Suppress("DEPRECATION")
             val confirmar = if (Build.VERSION.SDK_INT >= 33)
                 intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
