@@ -34,7 +34,7 @@ import webbrowser
 
 APP_NOME = "Touch Cell"
 CREDITOS = "Criado pelos irmãos Joel Andrade e Isaque Andrade"
-VERSAO = "1.26"
+VERSAO = "1.27"
 # De onde vêm as atualizações (repositório público no GitHub)
 URL_ATUALIZACAO = os.environ.get(
     "MOUSE_TOQUE_URL", "https://raw.githubusercontent.com/Jeanisaque/mouse-toque/main/")
@@ -1028,15 +1028,10 @@ def firewall_liberado():
         return False
 
 
-def liberar_firewall(porta):
-    """Pede permissão de administrador (UAC) e libera o Touch Cell em todas as redes.
-    Também apaga os bloqueios que o Windows cria quando alguém clica em Cancelar no aviso."""
-    if sys.platform != "win32":
-        return False
-    import ctypes
+def _script_firewall(porta):
     exe = sys.executable.replace("'", "''")
     nome = _nome_regra()
-    script = "\n".join([
+    return "\n".join([
         "$ErrorActionPreference = 'SilentlyContinue'",
         f"Get-NetFirewallApplicationFilter -Program '{exe}' | Get-NetFirewallRule | Where-Object Direction -eq Inbound | Remove-NetFirewallRule",
         f"Remove-NetFirewallRule -Name '{nome}*'",
@@ -1044,7 +1039,26 @@ def liberar_firewall(porta):
         f"New-NetFirewallRule -Name '{nome} t' -DisplayName '{nome}' -Direction Inbound -Action Allow -Protocol TCP -LocalPort {porta}-{porta + 9} -Profile Any",
         f"New-NetFirewallRule -Name '{nome} u' -DisplayName '{nome}' -Direction Inbound -Action Allow -Protocol UDP -LocalPort {PORTA_BUSCA} -Profile Any",
     ])
+
+
+def liberar_firewall(porta):
+    """Libera o Touch Cell em todas as redes (incl. Wi-Fi 'Pública').
+    Já como administrador: cria as regras direto, em silêncio e na hora — mais
+    confiável que abrir outro processo (no arranque pela tarefa agendada o
+    'runas' às vezes não concluía e a regra não ficava). Sem admin: pede UAC 1x."""
+    if sys.platform != "win32":
+        return False
+    script = _script_firewall(porta)
     cod = base64.b64encode(script.encode("utf-16-le")).decode()
+    if _tc_is_admin():
+        try:
+            subprocess.run(["powershell", "-NoProfile", "-NonInteractive",
+                            "-EncodedCommand", cod], capture_output=True, timeout=30,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except Exception:
+            pass
+        return bool(firewall_liberado())
+    import ctypes
     r = ctypes.windll.shell32.ShellExecuteW(
         None, "runas", "powershell.exe",
         f"-NoProfile -WindowStyle Hidden -EncodedCommand {cod}", None, 0)
@@ -1055,6 +1069,23 @@ def liberar_firewall(porta):
         if firewall_liberado():
             return True
     return False
+
+
+def vigia_firewall(porta, parar):
+    """Quando é admin, confere a cada ~2,5 min se a regra do Firewall continua lá e
+    recria sozinho se alguém/algo tirou. É o que impede o celular de 'perder' o PC
+    na LAN e cair pro 'fora de casa' sem motivo."""
+    if sys.platform != "win32":
+        return
+    while not parar.is_set():
+        parar.wait(150)
+        if parar.is_set():
+            break
+        try:
+            if _tc_is_admin() and firewall_liberado() is False:
+                liberar_firewall(porta)
+        except Exception:
+            pass
 
 
 TAREFA_INICIO = "Touch Cell"
@@ -1343,25 +1374,24 @@ def main(argv=None):
     if ler_config().get("remoto", True) and "--sem-ponte" not in argv:
         servidor.ponte.ligar()
 
-    if not teste and firewall_liberado() is False:
-        cfg = ler_config()
-        if _tc_is_admin():
-            # Ja estamos como administrador: cria a regra em silencio, sem
-            # perguntar nada. Resolve o aviso do Firewall que aparecia a cada uso.
-            def liberar_silencioso():
-                if liberar_firewall(porta):
-                    c = ler_config(); c["firewall_recusado"] = False; salvar_config(c)
-            threading.Thread(target=liberar_silencioso, daemon=True).start()
-        elif not cfg.get("firewall_recusado"):
-            def pedir():
-                print("\n  Liberando o Touch Cell no Firewall do Windows...")
-                print("  Clique em SIM na janela do Windows que vai aparecer.")
-                if liberar_firewall(porta):
-                    print("  ✓ Pronto! O celular já consegue achar o PC em qualquer Wi-Fi.\n")
-                else:
-                    print("  Não foi liberado. Dá pra fazer depois pelo botão na página do PC.\n")
-                    c = ler_config(); c["firewall_recusado"] = True; salvar_config(c)
-            threading.Thread(target=pedir, daemon=True).start()
+    if not teste and _tc_is_admin():
+        # Admin (via tarefa agendada ou UAC): garante a regra agora, em silêncio, e
+        # deixa o vigia recriando se sumir. É o que acaba com o "perde o PC na LAN".
+        def liberar_silencioso():
+            if firewall_liberado() is False and liberar_firewall(porta):
+                c = ler_config(); c["firewall_recusado"] = False; salvar_config(c)
+        threading.Thread(target=liberar_silencioso, daemon=True).start()
+        threading.Thread(target=vigia_firewall, args=(porta, parar), daemon=True).start()
+    elif not teste and firewall_liberado() is False and not ler_config().get("firewall_recusado"):
+        def pedir():
+            print("\n  Liberando o Touch Cell no Firewall do Windows...")
+            print("  Clique em SIM na janela do Windows que vai aparecer.")
+            if liberar_firewall(porta):
+                print("  ✓ Pronto! O celular já consegue achar o PC em qualquer Wi-Fi.\n")
+            else:
+                print("  Não foi liberado. Dá pra fazer depois pelo botão na página do PC.\n")
+                c = ler_config(); c["firewall_recusado"] = True; salvar_config(c)
+        threading.Thread(target=pedir, daemon=True).start()
 
     # abre sozinho com o Windows (pode desligar pela página do PC)
     if not teste:

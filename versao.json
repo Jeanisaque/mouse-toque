@@ -1,7 +1,7 @@
 {
-  "versao": "1.26",
+  "versao": "1.27",
   "novidades": [
-    "Abre como administrador automaticamente (o mouse passa a funcionar em qualquer janela)",
-    "Libera o Firewall sozinho: acaba o aviso 'Permitir acesso' a cada uso"
+    "Conexão em casa mais firme: não perde mais o PC no mesmo Wi-Fi",
+    "O Touch Cell religa sozinho a liberação do Firewall se ela cair"
   ]
 }
